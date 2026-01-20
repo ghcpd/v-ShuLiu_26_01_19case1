@@ -1,0 +1,150 @@
+**Role & Objective**
+You are an expert Python developer and testing/CI engineer. Your objective is to refactor and improve the testing and pseudo-CI setup of a small report-generation tool without changing its fundamental business behavior. The tool currently reads JSON and produces CSV; your job is to clean up technical debt around scattered tests and an unreliable pseudo-CI setup, not to add new report types.
+
+**Inputs & Context**
+- You are working in a project with root directory `TASK_ROOT/` on Windows 10+ with Python 3.8+.
+- Baseline project layout:
+  - `TASK_ROOT/`
+    - `README.md`
+    - `src/`
+      - `__init__.py`
+      - `report_generator.py` (core report logic: JSON → CSV)
+    - `scripts/`
+      - `run_report.py` (manual report runner)
+      - `quick_check.py` (ad-hoc checks, prints only)
+      - `ci_placeholder.py` (unfinished CI entry)
+    - `tests/`
+      - `test_by_hand.py` (hand-written script, not real tests)
+      - `smoke_test.sh` (Unix-only smoke test; does not run on Windows)
+- Current problems:
+  - `report_generator.py` is used in production-like flows but poorly tested.
+  - Checks live in `scripts/quick_check.py`, `tests/test_by_hand.py`, and `tests/smoke_test.sh`, outside pytest/unittest structure.
+  - `scripts/ci_placeholder.py` may hide failures and still exit 0.
+  - There is no single reliable command that runs all tests and reports pass/fail solely via exit code.
+
+**Step-by-Step Instructions**
+1. Analyze the existing codebase under `TASK_ROOT/`, especially:
+   - `src/report_generator.py` to understand the JSON → CSV behavior.
+   - `scripts/run_report.py`, `scripts/quick_check.py`, `scripts/ci_placeholder.py`.
+   - `tests/test_by_hand.py` and `tests/smoke_test.sh`.
+
+2. Implement a unified automated test flow by creating `TASK_ROOT/run_tests.py` with the following behavior:
+   - When executed as `python run_tests.py` from `TASK_ROOT/`, it must discover and run all tests under `TASK_ROOT/tests/` (and any subdirectories), following standard pytest/unittest naming conventions.
+   - Prefer pytest if it is importable. If importing pytest fails, fall back to Python's built-in `unittest` discovery.
+   - Signal success or failure only via the process exit code:
+     - Exit code `0` means all tests passed.
+     - Non-zero exit code means at least one failure or error occurred.
+   - The script may print neutral logs (e.g., which framework is used or test progress) but must not rely on custom success strings like "PASS" or "OK!!!" to communicate success.
+
+3. Turn the hand-written scripts into real tests and integrate them into the unified test flow:
+   - Extract all useful checks and behaviors from `scripts/quick_check.py` and `tests/test_by_hand.py`.
+   - Implement equivalent tests as either pytest-style test functions or `unittest.TestCase` classes in new test files under `TASK_ROOT/tests/` (for example, `test_report_generator.py`, `test_integration_basic.py`, or similar), such that they are automatically discovered by `run_tests.py`.
+   - Ensure that any sanity checks previously done by those scripts (e.g., verifying CSV headers, typical data paths, etc.) are covered by the new tests.
+
+4. Fix and simplify the CI placeholder:
+   - Refactor or replace `scripts/ci_placeholder.py` so that it becomes a thin, reliable wrapper around `run_tests.py`.
+   - Implement it so that it invokes `python run_tests.py` (or the equivalent using `<PYTHON_EXECUTABLE>`) from the project root and propagates the exit code from `run_tests.py` directly:
+     - If `run_tests.py` exits with `0`, `ci_placeholder.py` must also exit with `0`.
+     - If `run_tests.py` exits with a non-zero code, `ci_placeholder.py` must exit with a non-zero code.
+   - Optionally, document in comments if a better CI entry point is preferred over this placeholder.
+
+5. Handle the platform-specific smoke test `tests/smoke_test.sh`:
+   - Determine what behavior `tests/smoke_test.sh` validates (e.g., invoking `python -m scripts.run_report sample.json` and verifying it runs).
+   - For Windows compatibility, do one of the following:
+     - Replace its checks with equivalent Python tests placed under `TASK_ROOT/tests/` that are run via `run_tests.py`.
+     - Or clearly mark `tests/smoke_test.sh` as Unix-only in comments and ensure its core validation logic is covered by Python tests that run on all platforms.
+   - Ensure that running `python run_tests.py` on Windows validates all critical behavior previously covered by `tests/smoke_test.sh`.
+
+6. Add focused unit and integration tests for the core report-generation logic:
+   - Create unit tests for `src/report_generator.py` that cover at least:
+     - Typical valid inputs:
+       - JSON arrays of objects.
+       - JSON objects with an `items` key containing the list of records.
+     - Edge cases:
+       - Empty input (empty array or empty `items` list).
+       - Missing required fields in some records (e.g., missing `id` or `value`).
+       - Malformed or invalid records, ensuring appropriate behavior (e.g., handled gracefully or errors raised where expected).
+   - Add at least one small end-to-end test that:
+     - Uses a sample JSON file on disk.
+     - Runs the full pipeline to produce CSV (either by calling the core function directly or via the script).
+     - Asserts that the generated CSV has the correct header and content.
+
+7. Add integration tests for scripts:
+   - Add tests that call `scripts/run_report.py` via `subprocess` (or equivalent) with a valid input file, asserting:
+     - Exit code is `0`.
+     - Output contains the correct CSV header and representative rows.
+   - Add tests for error handling paths:
+     - Missing command-line argument should cause a non-zero exit and an appropriate error message.
+     - Non-existent input file should cause a non-zero exit and an appropriate error message.
+
+8. Update or create the project `README.md` in `TASK_ROOT/` to document the following:
+   - A short description of what the tool does (JSON → CSV report generator with `id` and `value` columns).
+   - Environment requirements (Windows 10+, Python 3.8+, optional `pytest` and `coverage`).
+   - How to run the tool manually, with concrete examples, such as:
+     - `python scripts/run_report.py <input.json>`
+     - `python -m scripts.run_report <input.json>`
+   - How to run all automated tests, emphasizing the unified entry point:
+     - `python run_tests.py`
+   - How CI systems should invoke tests:
+     - Recommend `python run_tests.py` as the primary CI command.
+     - Optionally mention `python scripts/ci_placeholder.py` as a legacy or wrapper entry, clarifying that it now simply calls `run_tests.py` and forwards the exit code.
+   - Clarify the role of legacy scripts (`quick_check.py`, `test_by_hand.py`, `smoke_test.sh`) and that their useful behavior is now covered by proper tests under `tests/`.
+
+9. Ensure that after your changes:
+   - There is exactly one reliable command to run the complete test suite: `python run_tests.py` from `TASK_ROOT/`.
+   - All useful previous checks from `quick_check.py`, `test_by_hand.py`, and `smoke_test.sh` are represented as automated tests discoverable by `run_tests.py`.
+   - `scripts/ci_placeholder.py` no longer hides test failures and always propagates a non-zero exit code when tests fail.
+   - The JSON → CSV business behavior of `report_generator.py` remains semantically equivalent to the original implementation, except for small, clearly justifiable bug fixes.
+
+10. (If you run tests locally during development) Use the following typical commands:
+    - `python run_tests.py` to run all tests.
+    - Optionally, `pytest` directly if desired, but the official, documented path must remain `python run_tests.py`.
+
+**Output Specification**
+- A refactored repository that includes at least:
+  1. `TASK_ROOT/run_tests.py` implementing unified test discovery and execution, with pytest-first/unittest-fallback behavior and exit-code-based success/failure.
+  2. A structured test suite under `TASK_ROOT/tests/` with test files like `test_report_generator.py`, `test_integration_basic.py` (or similar) that:
+     - Capture the checks previously found in `scripts/quick_check.py`, `tests/test_by_hand.py`, and `tests/smoke_test.sh`.
+     - Exercise the core report logic and key edge cases.
+  3. A simplified `scripts/ci_placeholder.py` that calls `run_tests.py` and forwards its exit code, or a clearly documented alternative CI entry point performing that behavior.
+  4. An updated `README.md` explaining:
+     - What the tool does.
+     - How to run it with examples.
+     - How to run tests via `python run_tests.py`.
+     - How CI should invoke tests and how legacy scripts are treated.
+- A written summary (for human readers) that includes at minimum:
+  - A summary of modified/added files (main scripts, test files, and docs) with 1–2 sentences each.
+  - The testing and CI design rationale: how tests were restructured and how CI/automation should now run tests and interpret results.
+  - The exact commands used to run tests (e.g., `python run_tests.py`) and whether they all passed; if not, how many failed and why.
+  - (Optional) If coverage was run, a brief description of how and a concise summary of the results.
+
+**Constraints & Preferences**
+- Keep business behavior:
+  - The JSON → CSV behavior must stay functionally equivalent; you may fix small, obvious bugs but must not redesign the feature or change the intended semantics.
+- No full rewrites:
+  - `src/report_generator.py` may be refactored but not entirely replaced by a completely new implementation.
+- Environment and dependencies:
+  - Target environment is Windows 10+ with Python 3.8+.
+  - Outside of common testing tools (`pytest`, `coverage`), prefer only the Python standard library; avoid heavy or obscure third-party dependencies.
+- Unified test entry requirement:
+  - `TASK_ROOT/run_tests.py` must be the canonical way to run tests.
+  - Do not recommend bypassing `run_tests.py` in documentation or comments.
+- Logging and output:
+  - The test runner may print neutral logs but must not rely on custom success strings (e.g., "PASS", "OK!!!") to signal success.
+
+**Quality Gates**
+- Verify that running `python run_tests.py` from `TASK_ROOT/`:
+  - Discovers and runs all tests under `TASK_ROOT/tests/`.
+  - Returns exit code `0` when all tests pass.
+  - Returns a non-zero exit code if any test fails or errors.
+- Verify that running the CI entry (e.g., `python scripts/ci_placeholder.py`) correctly propagates the exit code from `run_tests.py`.
+- Verify that all test cases covering the migrated legacy checks, unit behaviors, edge cases, and end-to-end flows are passing.
+- Verify that the JSON → CSV outputs for representative inputs (arrays and `items`-wrapped objects) match the behavior described by the original requirements.
+- Confirm that the final `README.md` accurately describes how to run the tool, run the tests, and integrate with CI.
+
+**Critical Compliance Instructions (Highest Priority)**
+- Do not redesign or fundamentally change the JSON → CSV business logic of `report_generator.py`; only make minimal, well-justified bug fixes if necessary.
+- Ensure `python run_tests.py` is the single, authoritative command for running the entire test suite, with pytest-first/unittest-fallback behavior and exit codes as the sole success/failure signal.
+- Ensure `scripts/ci_placeholder.py` (or the documented CI entry) always reflects the real test results by propagating the exit code from `run_tests.py` without masking failures.
+- Avoid new non-standard dependencies beyond common test tools like `pytest` and `coverage`; otherwise rely on the Python standard library.
+- All changes must focus on tech debt maintenance: improving tests and CI reliability while preserving existing business behavior.
