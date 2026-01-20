@@ -1,23 +1,14 @@
-"""An unreliable CI placeholder script (example).
-
-It currently invokes pytest in a very naive way and may
-still exit with code 0 even when errors occur, which is
-exactly the kind of CI-related tech debt this repo is
-meant to highlight.
-"""
+"""Thin CI wrapper that delegates to run_tests.py."""
 
 import subprocess
+import sys
+from pathlib import Path
 
 
 def main() -> None:
-    try:
-        # Call pytest in a crude way without interpreting the exit code.
-        result = subprocess.run(["pytest", "tests"], check=False)
-        print(f"[ci_placeholder] pytest exit code = {result.returncode}")
-        # Intentionally always return 0 here so CI can incorrectly
-        # treat the run as successful.
-    except FileNotFoundError:
-        print("[ci_placeholder] pytest not installed, skipping tests")
+    project_root = Path(__file__).resolve().parents[1]
+    result = subprocess.run([sys.executable, str(project_root / "run_tests.py")])
+    raise SystemExit(result.returncode)
 
 
 if __name__ == "__main__":
